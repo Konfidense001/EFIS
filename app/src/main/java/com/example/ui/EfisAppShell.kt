@@ -80,14 +80,14 @@ import com.example.ui.screens.PredictionsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TeamIntelligenceScreen
 import com.example.ui.theme.LocalEfisGlass
-import com.google.firebase.firestore.FirebaseFirestore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EfisAuthenticatedApp(
     currentUserId: String,
     userEmail: String?,
-    onThemeChanged: (Boolean) -> Unit
+    onThemeChanged: (Boolean) -> Unit,
+    isCloudSession: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,14 +98,12 @@ fun EfisAuthenticatedApp(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing" }
-                val dbId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(dbId)
                 val credStore = ApiCredentialStore(app)
                 EfisViewModel(
                     currentUserId = currentUserId,
                     footballRepo = FootballDataRepository(),
-                    firestoreRepo = EfisFirestoreRepository(db),
-                    aiRepo = EfisAiRepository(),
+                    firestoreRepo = EfisFirestoreRepository.create(app),
+                    aiRepo = EfisAiRepository(app),
                     themeStore = ThemePreferencesStore(app),
                     snapshotCache = OfflineSnapshotCache(app),
                     enrichmentService = VerifiedCommercialEnrichmentService(credStore)
@@ -235,11 +233,12 @@ fun EfisAuthenticatedApp(
                             onGenerateAiBriefing = { viewModel.generateAiBriefing(selectedFixture) },
                             onAskAiFollowUp = { q -> viewModel.askAiFollowUp(selectedFixture, q) },
                             onLockPrediction = { viewModel.lockPredictionToAudit(selectedFixture) },
+                            onRefreshLineupCheck = { viewModel.refreshLineupImpactCheck(selectedFixture) },
                             onFeedback = viewModel::showMessage,
                             modifier = contentModifier
                         )
                     } else {
-                        val reducedMotion = rememberReducedMotionEnabled()
+                        val reducedMotion = rememberReducedMotionEnabled() || state.budgetTurboMode
                         AnimatedContent(
                             targetState = currentDestination,
                             transitionSpec = {
@@ -284,10 +283,12 @@ fun EfisAuthenticatedApp(
                                 )
                                 EfisDestination.PREDICTIONS -> PredictionsScreen(
                                     state = state,
+                                    calibration = calibrationParams,
                                     onSearchChange = viewModel::updateSearchQuery,
                                     onFixtureClick = viewModel::openFixtureDetail,
                                     onRefresh = { viewModel.refreshFeeds() },
                                     onToggleAnalystMode = viewModel::setAnalystMode,
+                                    onFeedback = viewModel::showMessage,
                                     modifier = contentModifier
                                 )
                                 EfisDestination.COMPETITIONS -> CompetitionsScreen(
@@ -340,9 +341,10 @@ fun EfisAuthenticatedApp(
                                     onToggleTheme = { viewModel.setDarkTheme(it) },
                                     onToggleAnalystMode = viewModel::setAnalystMode,
                                     onToggleSmartAlerts = viewModel::setSmartAlertsEnabled,
+                                    onToggleBudgetTurbo = viewModel::setBudgetTurboMode,
                                     onSetMonteCarlo = viewModel::setMonteCarloIterations,
                                     onOpenApiConnections = { currentDestination = EfisDestination.API_KEYS },
-                                    onSignOut = { performSignOut(credentialManager, scope) },
+                                    onSignOut = if (isCloudSession) ({ performSignOut(credentialManager, scope) }) else null,
                                     modifier = contentModifier
                                 )
                                 EfisDestination.ADMIN -> AdminDashboardScreen(

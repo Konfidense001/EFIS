@@ -177,10 +177,12 @@ fun LiveCentreScreen(
     val healthyFeeds = state.feedHealth.count { it.isHealthy }
     val totalFeeds = state.feedHealth.size
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(45_000L)
-            onPollLive()
+    LaunchedEffect(state.budgetTurboMode) {
+        if (!state.budgetTurboMode) {
+            while (true) {
+                delay(45_000L)
+                onPollLive()
+            }
         }
     }
 
@@ -215,9 +217,20 @@ fun LiveCentreScreen(
                             softBg = glass.liveSoft,
                             dotColor = glass.live
                         )
+                        if (state.budgetTurboMode) {
+                            GlassPill(
+                                text = "TURBO",
+                                color = glass.bronze,
+                                softBg = glass.bronzeSoft
+                            )
+                        }
                     }
                     Text(
-                        "Engine F real-time remaining-time probability terminal",
+                        if (state.budgetTurboMode) {
+                            "Turbo Mode active · manual live polling to save battery & data"
+                        } else {
+                            "Engine F real-time remaining-time probability terminal"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = glass.textSecondary
                     )

@@ -52,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import com.example.data.model.MatchFixture
 import com.example.data.model.MatchTelemetryDetail
 import com.example.data.model.StandingRow
+import com.example.engine.AdaptiveCalibrationParams
 import com.example.engine.FullMatchForecast
 import com.example.engine.IntelligenceEnhancements
 import com.example.engine.LiveDynamicForecast
@@ -78,6 +79,8 @@ import com.example.ui.components.ScoreMatrixHeatmap
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.ShareBriefButton
 import com.example.ui.components.SimpleAnalystToggle
+import com.example.ui.components.SlipScannerBottomSheet
+import com.example.ui.components.SlipScannerLaunchCard
 import com.example.ui.components.VerdictAndDriversCard
 import com.example.ui.components.WhatIfSimulatorCard
 import com.example.ui.theme.LocalEfisGlass
@@ -86,14 +89,17 @@ import java.util.Locale
 @Composable
 fun PredictionsScreen(
     state: EfisMainState,
+    calibration: AdaptiveCalibrationParams = AdaptiveCalibrationParams.DEFAULT,
     onSearchChange: (String) -> Unit,
     onFixtureClick: (MatchFixture) -> Unit,
     onRefresh: () -> Unit,
     onToggleAnalystMode: (Boolean) -> Unit = {},
+    onFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val glass = LocalEfisGlass.current
     var filterMode by remember { mutableStateOf("ALL") } // ALL, READABLE, HIGH, GOALS, SKIP
+    var showSlipScanner by remember { mutableStateOf(false) }
 
     val allPaired = remember(state.fixtures, state.forecasts) {
         state.fixtures.mapNotNull { fix ->
@@ -152,6 +158,14 @@ fun PredictionsScreen(
                 MetricTile("Total", "${allPaired.size}", "Active models", glass.accent, modifier = Modifier.weight(1f))
                 MetricTile("Strong Read", "$highEdgeCount", "Low variance", glass.live, modifier = Modifier.weight(1f))
                 MetricTile("Goal Mkts", "$goalMarketCount", "O2.5 / BTTS ≥55%", glass.bronze, warmTint = true, modifier = Modifier.weight(1f))
+            }
+        }
+        if (allPaired.size >= 2) {
+            item {
+                SlipScannerLaunchCard(
+                    fixtureCount = allPaired.size,
+                    onOpenScanner = { showSlipScanner = true }
+                )
             }
         }
         item {
@@ -216,6 +230,17 @@ fun PredictionsScreen(
             }
         }
     }
+
+    if (showSlipScanner) {
+        SlipScannerBottomSheet(
+            fixtures = state.fixtures,
+            forecasts = state.forecasts,
+            weatherByFixture = state.weatherByFixture,
+            calibration = calibration,
+            onDismiss = { showSlipScanner = false },
+            onFeedback = onFeedback
+        )
+    }
 }
 
 @Composable
@@ -239,6 +264,7 @@ fun MatchIntelligenceDetailScreen(
     onGenerateAiBriefing: () -> Unit,
     onAskAiFollowUp: (String) -> Unit = {},
     onLockPrediction: () -> Unit,
+    onRefreshLineupCheck: () -> Unit = {},
     onFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -377,15 +403,15 @@ fun MatchIntelligenceDetailScreen(
             )
         }
 
-        // 1C. Before vs After Lineup / Injury Shift (shown when real update occurs)
-        if (preLineupProbs != null) {
-            item {
-                BeforeAfterLineupCard(
-                    beforeProbs = preLineupProbs,
-                    afterProbs = forecast.calibratedProbs,
-                    lineupStatus = contextSignals.lineupStatus
-                )
-            }
+        // 1C. On-Demand Lineup & Injury Impact Check
+        item {
+            BeforeAfterLineupCard(
+                beforeProbs = preLineupProbs ?: forecast.calibratedProbs,
+                afterProbs = forecast.calibratedProbs,
+                lineupStatus = contextSignals.lineupStatus,
+                isRefreshing = isDetailLoading,
+                onRefreshCheck = onRefreshLineupCheck
+            )
         }
 
         // Action Buttons: AI Briefing, Audit Lock & Share Brief

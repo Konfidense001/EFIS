@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.repository.ThemePreferencesStore
 import com.example.security.configureAppCheck
 import com.example.ui.EfisAuthenticatedApp
 import com.example.ui.auth.AuthScreen
@@ -33,7 +35,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var isDarkTheme by remember { mutableStateOf(true) }
-            val reducedEffects = rememberReducedMotionEnabled()
+            val themeStore = remember { ThemePreferencesStore(applicationContext) }
+            val isBudgetTurboMode by themeStore.budgetTurboMode.collectAsStateWithLifecycle(initialValue = false)
+            val reducedEffects = rememberReducedMotionEnabled() || isBudgetTurboMode
             EfisTheme(darkTheme = isDarkTheme, reducedEffects = reducedEffects) {
                 EfisRootNavigation(
                     onThemeChanged = { isDarkTheme = it }
@@ -50,8 +54,15 @@ private fun EfisRootNavigation(onThemeChanged: (Boolean) -> Unit) {
         FirebaseApp.getApps(context).isNotEmpty()
     }
 
-    if (!isFirebaseInitialized) {
-        AuthScreen(onAuthSuccess = {})
+    var useLocalMode by remember { mutableStateOf(false) }
+
+    if (!isFirebaseInitialized || useLocalMode) {
+        EfisAuthenticatedApp(
+            currentUserId = "local_device_user",
+            userEmail = null,
+            isCloudSession = false,
+            onThemeChanged = onThemeChanged
+        )
         return
     }
 
@@ -67,12 +78,16 @@ private fun EfisRootNavigation(onThemeChanged: (Boolean) -> Unit) {
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            onContinueLocal = { useLocalMode = true }
+        )
     } else {
         key(user.uid) {
             EfisAuthenticatedApp(
                 currentUserId = user.uid,
                 userEmail = user.email,
+                isCloudSession = true,
                 onThemeChanged = onThemeChanged
             )
         }

@@ -95,7 +95,7 @@ fun DailyBriefingCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("DAILY BRIEFING", style = MaterialTheme.typography.labelSmall, color = glass.accent)
+                    Text("DAILY TOP-3 DIGEST", style = MaterialTheme.typography.labelSmall, color = glass.accent)
                     if (isCachedSnapshot) {
                         GlassPill("CACHED", glass.warning, glass.warning.copy(alpha = 0.14f))
                     } else {
@@ -103,7 +103,7 @@ fun DailyBriefingCard(
                     }
                 }
                 Text(
-                    if (watchedCount > 0) "${entries.size} top reads · $watchedCount pinned club(s)" else "${entries.size} clearest matchups today",
+                    if (watchedCount > 0) "Top ${entries.size} clearest · $watchedCount pinned club(s)" else "Top ${entries.size} clearest matchups today",
                     style = MaterialTheme.typography.titleSmall,
                     color = glass.textPrimary
                 )
@@ -116,7 +116,7 @@ fun DailyBriefingCard(
             ) {
                 Icon(Icons.Filled.Image, contentDescription = null, tint = glass.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("PNG Card", style = MaterialTheme.typography.labelSmall, color = glass.accent)
+                Text("Top-3 PNG", style = MaterialTheme.typography.labelSmall, color = glass.accent)
             }
         }
         Spacer(Modifier.height(6.dp))

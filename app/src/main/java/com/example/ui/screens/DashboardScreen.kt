@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,14 +75,18 @@ import com.example.ui.components.DailyBriefingCard
 import com.example.ui.components.EmptyIntelligenceState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassElevation
+import com.example.ui.components.GlassFilterChip
 import com.example.ui.components.GlassPill
 import com.example.ui.components.GlossaryChipsBar
 import com.example.ui.components.MetricTile
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SimpleAnalystToggle
+import com.example.ui.components.SlipScannerBottomSheet
+import com.example.ui.components.SlipScannerLaunchCard
 import com.example.ui.navigation.EfisDestination
 import com.example.ui.theme.LocalEfisGlass
 import java.util.Locale
+import kotlin.math.exp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +106,8 @@ fun DashboardScreen(
 ) {
     val glass = LocalEfisGlass.current
     var showAlertsSheet by remember { mutableStateOf(false) }
+    var showSlipScanner by remember { mutableStateOf(false) }
+    var marketFilter by remember { mutableStateOf("ALL") } // ALL, READ, O25, BTTS, EVENTS, CS
 
     val filtered = state.fixtures.filter { f ->
         val q = state.searchQuery.trim().lowercase()
@@ -111,6 +119,32 @@ fun DashboardScreen(
     val liveMatches = filtered.filter { it.isLive }
     val upcomingMatches = filtered.filter { it.isUpcoming }
     val completedMatches = filtered.filter { it.isCompleted }
+    val marketFilteredUpcoming = remember(upcomingMatches, filtered, state.forecasts, state.enrichmentSourceByFixture, marketFilter) {
+        val base = upcomingMatches.ifEmpty { filtered }
+        if (marketFilter == "ALL") {
+            base
+        } else {
+            base.filter { fix ->
+                val fc = state.forecasts[fix.id] ?: return@filter false
+                when (marketFilter) {
+                    "READ" -> {
+                        val v = IntelligenceEnhancements.buildVerdictSummary(fix, fc, null)
+                        !v.shouldSkip && v.readabilityScore >= 58
+                    }
+                    "O25" -> fc.over25Prob >= 0.55
+                    "BTTS" -> fc.bttsProb >= 0.55
+                    "EVENTS" -> state.enrichmentSourceByFixture.containsKey(fix.id) ||
+                        (fc.expectedHomeGoals + fc.expectedAwayGoals >= 2.70 && fc.bttsProb >= 0.52)
+                    "CS" -> {
+                        val homeCs = exp(-fc.expectedAwayGoals)
+                        val awayCs = exp(-fc.expectedHomeGoals)
+                        homeCs >= 0.36 || awayCs >= 0.36
+                    }
+                    else -> true
+                }
+            }
+        }
+    }
     val highConfidence = remember(filtered, state.forecasts) {
         filtered
             .mapNotNull { fix ->
@@ -184,6 +218,13 @@ fun DashboardScreen(
                                 softBg = statusColor.copy(alpha = 0.14f),
                                 dotColor = statusColor
                             )
+                            if (state.budgetTurboMode) {
+                                GlassPill(
+                                    text = "TURBO",
+                                    color = glass.bronze,
+                                    softBg = glass.bronzeSoft
+                                )
+                            }
                         }
                         Text(
                             text = "Football Intelligence Command Centre",
@@ -435,7 +476,7 @@ fun DashboardScreen(
             }
         }
 
-        // 3B-ii. Daily Intelligence Briefing & PNG Card Export
+        // 3B-ii. Daily Top-3 PNG Digest & Multi-Match Edge Scanner
         if (highConfidence.isNotEmpty() || state.isShowingCachedSnapshot) {
             item {
                 DailyBriefingCard(
@@ -445,6 +486,14 @@ fun DashboardScreen(
                     watchedCount = watchedCount,
                     onSelectFixture = onFixtureClick,
                     onFeedback = onFeedback
+                )
+            }
+        }
+        if (state.forecasts.size >= 2) {
+            item {
+                SlipScannerLaunchCard(
+                    fixtureCount = state.forecasts.size,
+                    onOpenScanner = { showSlipScanner = true }
                 )
             }
         }
@@ -518,7 +567,7 @@ fun DashboardScreen(
             }
         }
 
-        // 5. Search & Region Filters
+        // 5. Search, Region & One-Tap Market Filter Chips
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassSearchBar(
@@ -529,6 +578,17 @@ fun DashboardScreen(
                     selected = state.selectedRegion,
                     onSelect = onSelectRegion
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassFilterChip("All Markets", marketFilter == "ALL", { marketFilter = "ALL" })
+                    GlassFilterChip("High Confidence", marketFilter == "READ", { marketFilter = "READ" })
+                    GlassFilterChip("Over 2.5", marketFilter == "O25", { marketFilter = "O25" })
+                    GlassFilterChip("BTTS", marketFilter == "BTTS", { marketFilter = "BTTS" })
+                    GlassFilterChip("Cards / Corners", marketFilter == "EVENTS", { marketFilter = "EVENTS" })
+                    GlassFilterChip("Clean Sheet", marketFilter == "CS", { marketFilter = "CS" })
+                }
             }
         }
 
@@ -568,23 +628,31 @@ fun DashboardScreen(
         item {
             SectionHeader(
                 title = "Upcoming Fixtures",
-                subtitle = "Verified worldwide schedule (${filtered.size} loaded)",
+                subtitle = if (marketFilter == "ALL") {
+                    "Verified worldwide schedule (${filtered.size} loaded)"
+                } else {
+                    "Market filter active (${marketFilteredUpcoming.size} matching)"
+                },
                 actionLabel = "View All",
                 onAction = { onNavigate(EfisDestination.FIXTURES) }
             )
         }
-        if (filtered.isEmpty() && !state.isSyncing && state.syncError == null) {
+        if (marketFilteredUpcoming.isEmpty() && !state.isSyncing && state.syncError == null) {
             item {
                 EmptyIntelligenceState(
                     icon = Icons.Filled.Refresh,
                     title = "No Fixtures Matched",
-                    message = "No real fixtures were returned for this date or filter. EFIS never invents placeholder games.",
-                    actionLabel = "Sync Again",
-                    onAction = onRefresh
+                    message = if (marketFilter == "ALL") {
+                        "No real fixtures were returned for this date or filter. EFIS never invents placeholder games."
+                    } else {
+                        "No loaded fixtures hit this market threshold. Tap All Markets or sync more leagues."
+                    },
+                    actionLabel = if (marketFilter == "ALL") "Sync Again" else "All Markets",
+                    onAction = if (marketFilter == "ALL") onRefresh else ({ marketFilter = "ALL" })
                 )
             }
         } else {
-            items(upcomingMatches.ifEmpty { filtered }.take(5), key = { "up_${it.id}" }) { fixture ->
+            items(marketFilteredUpcoming.take(5), key = { "up_${it.id}" }) { fixture ->
                 FixtureIntelligenceCard(
                     fixture = fixture,
                     forecast = state.forecasts[fixture.id],
@@ -687,6 +755,17 @@ fun DashboardScreen(
                 Spacer(Modifier.height(20.dp))
             }
         }
+    }
+
+    if (showSlipScanner) {
+        SlipScannerBottomSheet(
+            fixtures = state.fixtures,
+            forecasts = state.forecasts,
+            weatherByFixture = state.weatherByFixture,
+            calibration = calibration,
+            onDismiss = { showSlipScanner = false },
+            onFeedback = onFeedback
+        )
     }
 }
 

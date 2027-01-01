@@ -106,7 +106,8 @@ data class EfisMainState(
     val preLineupProbs: Map<String, OutcomeProbs> = emptyMap(),
     val isShowingCachedSnapshot: Boolean = false,
     val weatherByFixture: Map<String, MatchWeatherInfo> = emptyMap(),
-    val enrichmentSourceByFixture: Map<String, String> = emptyMap()
+    val enrichmentSourceByFixture: Map<String, String> = emptyMap(),
+    val budgetTurboMode: Boolean = false
 )
 
 class EfisViewModel(
@@ -235,11 +236,16 @@ class EfisViewModel(
                 _state.update { it.copy(smartAlertsEnabled = enabled) }
             }
         }
+        viewModelScope.launch {
+            themeStore.budgetTurboMode.collect { turbo ->
+                _state.update { it.copy(budgetTurboMode = turbo) }
+            }
+        }
         // Load last verified snapshot immediately for fast startup / offline resilience
         viewModelScope.launch {
             snapshotCache?.load()?.let { cached ->
                 if (_state.value.fixtures.isEmpty()) {
-                    val iter = _state.value.monteCarloIterations
+                    val iter = effectiveMcIterations(_state.value)
                     val cal = calibrationParams.value
                     val cachedForecasts = cached.fixtures.associate { fix ->
                         fix.id to EfisIntelligenceEngine.forecastMatch(
@@ -295,7 +301,7 @@ class EfisViewModel(
                 )
 
                 val brierBias = auditSummary.value.meanBrierScore
-                val iter = _state.value.monteCarloIterations
+                val iter = effectiveMcIterations(_state.value)
                 val cal = calibrationParams.value
                 val weatherMap = _state.value.weatherByFixture
                 val forecastMap = sync.fixtures.associate { fix ->
@@ -427,23 +433,36 @@ class EfisViewModel(
     }
 
     fun openFixtureDetail(fixture: MatchFixture) {
+        loadFixtureDetailInternal(fixture, forceRefresh = fixture.isLive, notifyOnComplete = false)
+    }
+
+    fun refreshLineupImpactCheck(fixture: MatchFixture) {
+        loadFixtureDetailInternal(fixture, forceRefresh = true, notifyOnComplete = true)
+    }
+
+    private fun loadFixtureDetailInternal(
+        fixture: MatchFixture,
+        forceRefresh: Boolean,
+        notifyOnComplete: Boolean
+    ) {
         _state.update {
             it.copy(
                 selectedFixtureId = fixture.id,
-                selectedDetail = null,
+                selectedDetail = if (notifyOnComplete) it.selectedDetail else null,
                 isDetailLoading = true,
                 detailError = null,
-                liveDynamicForecast = null,
-                aiState = AiBriefingState.Idle
+                liveDynamicForecast = if (notifyOnComplete) it.liveDynamicForecast else null,
+                aiState = if (notifyOnComplete) it.aiState else AiBriefingState.Idle
             )
         }
         viewModelScope.launch {
+            val iter = effectiveMcIterations(_state.value)
             val baseForecast = _state.value.forecasts[fixture.id]
                 ?: EfisIntelligenceEngine.forecastMatch(
                     fixture,
                     _state.value.standings[fixture.competitionSlug].orEmpty(),
                     null,
-                    _state.value.monteCarloIterations
+                    iter
                 )
             if (fixture.isLive) {
                 _state.update {
@@ -458,7 +477,7 @@ class EfisViewModel(
                 kickoffEpochMs = fixture.kickoffEpochMs
             )
             val commercialEnrichment = enrichmentService?.enrichMatch(fixture)
-            val result = footballRepo.fetchMatchDetail(fixture, forceRefresh = fixture.isLive)
+            val result = footballRepo.fetchMatchDetail(fixture, forceRefresh = forceRefresh)
             val cal = calibrationParams.value
             result.fold(
                 onSuccess = { rawDetail ->
@@ -469,7 +488,7 @@ class EfisViewModel(
                         fixture = fixture,
                         leagueStandings = _state.value.standings[fixture.competitionSlug].orEmpty(),
                         telemetry = detail,
-                        monteCarloIterations = _state.value.monteCarloIterations,
+                        monteCarloIterations = iter,
                         historicalBrierBias = auditSummary.value.meanBrierScore,
                         weatherInfo = weather,
                         calibrationParams = cal
@@ -495,6 +514,16 @@ class EfisViewModel(
                             liveDynamicForecast = liveDyn
                         )
                     }
+                    if (notifyOnComplete) {
+                        val injCount = detail.injuries.size
+                        showMessage(
+                            if (injCount > 0) {
+                                "Lineup impact updated: $injCount availability report(s) applied."
+                            } else {
+                                "On-demand lineup & match telemetry re-checked."
+                            }
+                        )
+                    }
                 },
                 onFailure = { err ->
                     val updatedForecast = if (weather != null) {
@@ -502,7 +531,7 @@ class EfisViewModel(
                             fixture = fixture,
                             leagueStandings = _state.value.standings[fixture.competitionSlug].orEmpty(),
                             telemetry = null,
-                            monteCarloIterations = _state.value.monteCarloIterations,
+                            monteCarloIterations = iter,
                             historicalBrierBias = auditSummary.value.meanBrierScore,
                             weatherInfo = weather,
                             calibrationParams = cal
@@ -515,6 +544,9 @@ class EfisViewModel(
                             forecasts = if (updatedForecast != null) st.forecasts + (fixture.id to updatedForecast) else st.forecasts,
                             detailError = err.localizedMessage ?: "Match summary telemetry unavailable."
                         )
+                    }
+                    if (notifyOnComplete) {
+                        showMessage("Lineup re-check failed: ${err.localizedMessage ?: "Network unavailable"}")
                     }
                 }
             )
@@ -678,6 +710,36 @@ class EfisViewModel(
         showMessage(if (enabled) "Smart lineup & divergence alerts enabled." else "Smart alerts muted.")
     }
 
+    private fun effectiveMcIterations(st: EfisMainState): Int =
+        if (st.budgetTurboMode) st.monteCarloIterations.coerceAtMost(1500) else st.monteCarloIterations
+
+    fun setBudgetTurboMode(enabled: Boolean) {
+        _state.update { it.copy(budgetTurboMode = enabled) }
+        viewModelScope.launch {
+            themeStore.setBudgetTurboMode(enabled)
+            val st = _state.value
+            val iter = effectiveMcIterations(st)
+            val cal = calibrationParams.value
+            val brier = auditSummary.value.meanBrierScore
+            val updated = st.fixtures.associate { f ->
+                f.id to EfisIntelligenceEngine.forecastMatch(
+                    fixture = f,
+                    leagueStandings = st.standings[f.competitionSlug].orEmpty(),
+                    telemetry = st.selectedDetail?.takeIf { it.fixtureId == f.id },
+                    monteCarloIterations = iter,
+                    historicalBrierBias = brier,
+                    weatherInfo = st.weatherByFixture[f.id],
+                    calibrationParams = cal
+                )
+            }
+            _state.update { it.copy(forecasts = updated) }
+            showMessage(
+                if (enabled) "Budget Turbo Mode ON: 1.5k trials, glow effects & background polling paused."
+                else "Budget Turbo Mode OFF: full visual & simulation depth restored."
+            )
+        }
+    }
+
     fun setMonteCarloIterations(iterations: Int) {
         val clamped = iterations.coerceIn(1000, 25000)
         _state.update { it.copy(monteCarloIterations = clamped) }
@@ -692,19 +754,20 @@ class EfisViewModel(
                 monteCarloIterations = clamped,
                 exists = existing
             )
-            // Recompute forecasts with updated iteration count
+            // Recompute forecasts with updated iteration count (respecting Budget Turbo cap)
             val st = _state.value
+            val iter = effectiveMcIterations(st)
             val updated = st.fixtures.associate { f ->
                 f.id to EfisIntelligenceEngine.forecastMatch(
                     f,
                     st.standings[f.competitionSlug].orEmpty(),
                     st.selectedDetail?.takeIf { it.fixtureId == f.id },
-                    clamped,
+                    iter,
                     auditSummary.value.meanBrierScore
                 )
             }
             _state.update { it.copy(forecasts = updated) }
-            showMessage("Monte Carlo simulation set to $clamped trials.")
+            showMessage("Monte Carlo simulation set to $iter trials.")
         }
     }
 

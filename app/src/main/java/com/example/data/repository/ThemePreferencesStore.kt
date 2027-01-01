@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.app.ActivityManager
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -15,6 +16,12 @@ class ThemePreferencesStore(private val context: Context) {
     private val mcIterationsKey = intPreferencesKey("mc_iterations")
     private val analystModeKey = booleanPreferencesKey("analyst_mode")
     private val smartAlertsKey = booleanPreferencesKey("smart_alerts_enabled")
+    private val budgetTurboKey = booleanPreferencesKey("budget_turbo_mode")
+
+    private val defaultLowRam: Boolean by lazy {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        (am?.isLowRamDevice == true) || Runtime.getRuntime().maxMemory() <= 268_435_456L
+    }
 
     val isDarkTheme: Flow<Boolean> = context.efisDataStore.data.map { prefs ->
         prefs[darkThemeKey] ?: true
@@ -32,6 +39,10 @@ class ThemePreferencesStore(private val context: Context) {
         prefs[smartAlertsKey] ?: true
     }
 
+    val budgetTurboMode: Flow<Boolean> = context.efisDataStore.data.map { prefs ->
+        prefs[budgetTurboKey] ?: defaultLowRam
+    }
+
     suspend fun setDarkTheme(enabled: Boolean) {
         context.efisDataStore.edit { it[darkThemeKey] = enabled }
     }
@@ -46,5 +57,9 @@ class ThemePreferencesStore(private val context: Context) {
 
     suspend fun setSmartAlertsEnabled(enabled: Boolean) {
         context.efisDataStore.edit { it[smartAlertsKey] = enabled }
+    }
+
+    suspend fun setBudgetTurboMode(enabled: Boolean) {
+        context.efisDataStore.edit { it[budgetTurboKey] = enabled }
     }
 }

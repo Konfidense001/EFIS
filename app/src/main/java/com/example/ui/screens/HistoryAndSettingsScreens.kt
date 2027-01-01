@@ -261,9 +261,10 @@ fun SettingsScreen(
     onToggleTheme: (Boolean) -> Unit,
     onToggleAnalystMode: (Boolean) -> Unit = {},
     onToggleSmartAlerts: (Boolean) -> Unit = {},
+    onToggleBudgetTurbo: (Boolean) -> Unit = {},
     onSetMonteCarlo: (Int) -> Unit,
     onOpenApiConnections: () -> Unit = {},
-    onSignOut: () -> Unit,
+    onSignOut: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalEfisGlass.current
@@ -316,6 +317,18 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_alerts_switch")
                     )
                 }
+                HorizontalDivider(color = glass.divider, modifier = Modifier.padding(vertical = 10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Budget / Low-RAM Turbo Mode", style = MaterialTheme.typography.titleSmall, color = glass.textPrimary)
+                        Text("Caps simulations at 1.5k trials, pauses background polling & disables glow shaders", style = MaterialTheme.typography.bodySmall, color = glass.textSecondary)
+                    }
+                    Switch(
+                        checked = state.budgetTurboMode,
+                        onCheckedChange = onToggleBudgetTurbo,
+                        modifier = Modifier.testTag("settings_turbo_mode_switch")
+                    )
+                }
             }
         }
         item {
@@ -330,7 +343,10 @@ fun SettingsScreen(
             }
         }
         item {
-            SectionHeader("Monte Carlo Simulation Depth", "Higher iterations reduce sampling variance")
+            SectionHeader(
+                "Monte Carlo Simulation Depth",
+                if (state.budgetTurboMode) "Turbo Mode active: effective depth capped at 1,500 trials" else "Higher iterations reduce sampling variance"
+            )
             Spacer(Modifier.height(6.dp))
             GlassCard(warmTint = true) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -372,22 +388,32 @@ fun SettingsScreen(
             GlassCard(warmTint = true) {
                 Text("Account & Integrity", style = MaterialTheme.typography.titleSmall, color = glass.textPrimary)
                 Spacer(Modifier.height(4.dp))
-                Text(userEmail ?: "Signed in with Google", style = MaterialTheme.typography.bodySmall, color = glass.textSecondary)
+                Text(
+                    when {
+                        !userEmail.isNullOrBlank() -> userEmail
+                        onSignOut != null -> "Signed in with Google"
+                        else -> "Standalone Local Mode (On-device persistence active)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.textSecondary
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "EFIS is strictly an analytical football intelligence terminal. Zero betting, odds, wagers, or fabricated metrics.",
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.textSubtle
                 )
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onSignOut,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Sign Out")
+                if (onSignOut != null) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign Out")
+                    }
                 }
             }
         }

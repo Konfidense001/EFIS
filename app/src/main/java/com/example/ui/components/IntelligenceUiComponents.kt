@@ -259,6 +259,8 @@ fun BeforeAfterLineupCard(
     beforeProbs: OutcomeProbs,
     afterProbs: OutcomeProbs,
     lineupStatus: String,
+    isRefreshing: Boolean = false,
+    onRefreshCheck: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalEfisGlass.current
@@ -266,7 +268,6 @@ fun BeforeAfterLineupCard(
     val dD = (afterProbs.draw - beforeProbs.draw) * 100
     val dA = (afterProbs.away - beforeProbs.away) * 100
     val hasMeaningfulShift = abs(dH) >= 0.4 || abs(dD) >= 0.4 || abs(dA) >= 0.4
-    if (!hasMeaningfulShift && lineupStatus != "CONFIRMED") return
 
     GlassCard(
         modifier = modifier.fillMaxWidth(),
@@ -274,7 +275,7 @@ fun BeforeAfterLineupCard(
         padding = PaddingValues(13.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("BEFORE vs AFTER LINEUP / INJURY UPDATE", style = MaterialTheme.typography.labelSmall, color = glass.bronze)
+            Text("ON-DEMAND LINEUP & INJURY CHECK", style = MaterialTheme.typography.labelSmall, color = glass.bronze)
             GlassPill(
                 text = lineupStatus,
                 color = if (lineupStatus == "CONFIRMED") glass.live else glass.accent,
@@ -286,6 +287,30 @@ fun BeforeAfterLineupCard(
             DeltaStat("Home", dH, glass.accent, Modifier.weight(1f))
             DeltaStat("Draw", dD, glass.bronze, Modifier.weight(1f))
             DeltaStat("Away", dA, glass.danger, Modifier.weight(1f))
+        }
+        if (!hasMeaningfulShift) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "No major lineup swing detected yet; tap Re-Check before kickoff to pull late team news.",
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+        }
+        if (onRefreshCheck != null) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedButton(
+                onClick = onRefreshCheck,
+                enabled = !isRefreshing,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text(
+                    if (isRefreshing) "Checking Lineups & Injuries..." else "Re-Check Lineup Impact (On-Demand)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = glass.accent
+                )
+            }
         }
     }
 }

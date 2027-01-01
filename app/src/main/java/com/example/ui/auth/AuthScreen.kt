@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +58,10 @@ import com.example.ui.components.GlassPill
 import com.example.ui.theme.LocalEfisGlass
 
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
+fun AuthScreen(
+    onAuthSuccess: () -> Unit,
+    onContinueLocal: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
@@ -220,6 +224,22 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         Text(
                             text = stringResource(R.string.sign_in_google),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+
+                if (onContinueLocal != null) {
+                    TextButton(
+                        onClick = onContinueLocal,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("continue_local_button")
+                    ) {
+                        Text(
+                            text = "Continue Without Sign-In (Local Mode)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = glass.accent
                         )
                     }
                 }
