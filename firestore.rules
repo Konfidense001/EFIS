@@ -1,0 +1,184 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isProb(val) {
+      return (val is number) && val >= 0.0 && val <= 1.0;
+    }
+
+    function isValidPredictionAudit(data, userId) {
+      return data.userId == userId &&
+        data.fixtureId is string && data.fixtureId.size() >= 1 && data.fixtureId.size() <= 128 &&
+        data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64 &&
+        data.competitionName is string && data.competitionName.size() >= 1 && data.competitionName.size() <= 120 &&
+        data.homeTeam is string && data.homeTeam.size() >= 1 && data.homeTeam.size() <= 100 &&
+        data.awayTeam is string && data.awayTeam.size() >= 1 && data.awayTeam.size() <= 100 &&
+        data.kickoffIso is string && data.kickoffIso.size() >= 1 && data.kickoffIso.size() <= 40 &&
+        data.modelVersion is string && data.modelVersion.size() >= 1 && data.modelVersion.size() <= 40 &&
+        isProb(data.probHome) && isProb(data.probDraw) && isProb(data.probAway) &&
+        (data.expectedHomeGoals is number) && data.expectedHomeGoals >= 0.0 && data.expectedHomeGoals <= 12.0 &&
+        (data.expectedAwayGoals is number) && data.expectedAwayGoals >= 0.0 && data.expectedAwayGoals <= 12.0 &&
+        isProb(data.bttsProb) && isProb(data.over25Prob) &&
+        data.confidenceTier in ['HIGH', 'MEDIUM', 'LOW'] &&
+        isProb(data.disagreementScore) &&
+        data.inputSnapshot is string && data.inputSnapshot.size() >= 1 && data.inputSnapshot.size() <= 1500 &&
+        (!('aiExplanation' in data) || (data.aiExplanation is string && data.aiExplanation.size() <= 3000)) &&
+        data.status in ['PENDING', 'AUDITED'] &&
+        (!('actualHomeScore' in data) || (data.actualHomeScore is int && data.actualHomeScore >= 0 && data.actualHomeScore <= 30)) &&
+        (!('actualAwayScore' in data) || (data.actualAwayScore is int && data.actualAwayScore >= 0 && data.actualAwayScore <= 30)) &&
+        (!('actualOutcome' in data) || data.actualOutcome in ['HOME', 'DRAW', 'AWAY']) &&
+        (!('brierScore' in data) || (data.brierScore is number && data.brierScore >= 0.0 && data.brierScore <= 2.0)) &&
+        (!('logLoss' in data) || (data.logLoss is number && data.logLoss >= 0.0 && data.logLoss <= 20.0)) &&
+        (!('predictionError' in data) || (data.predictionError is string && data.predictionError.size() <= 200)) &&
+        (!('auditedAt' in data) || (data.auditedAt is timestamp && data.auditedAt <= request.time)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchlistTeam(data, userId) {
+      return data.userId == userId &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 100 &&
+        data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 64 &&
+        data.competitionName is string && data.competitionName.size() >= 1 && data.competitionName.size() <= 120 &&
+        (!('badgeUrl' in data) || (data.badgeUrl is string && data.badgeUrl.size() <= 500)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserPreference(data, userId) {
+      return data.userId == userId &&
+        data.darkTheme is bool &&
+        data.preferredRegion is string && data.preferredRegion.size() >= 1 && data.preferredRegion.size() <= 40 &&
+        data.defaultModelEngine is string && data.defaultModelEngine.size() >= 1 && data.defaultModelEngine.size() <= 40 &&
+        data.monteCarloIterations is int && data.monteCarloIterations >= 1000 && data.monteCarloIterations <= 25000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/prediction_audits/{auditId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(auditId);
+
+      // CREATE: New pre-match prediction record only (status must start PENDING)
+      allow create: if isOwner(userId) &&
+        isValidId(auditId) &&
+        incoming().keys().hasAll([
+          'userId', 'fixtureId', 'competitionId', 'competitionName', 'homeTeam', 'awayTeam',
+          'kickoffIso', 'modelVersion', 'probHome', 'probDraw', 'probAway',
+          'expectedHomeGoals', 'expectedAwayGoals', 'bttsProb', 'over25Prob',
+          'confidenceTier', 'disagreementScore', 'inputSnapshot', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'fixtureId', 'competitionId', 'competitionName', 'homeTeam', 'awayTeam',
+          'kickoffIso', 'modelVersion', 'probHome', 'probDraw', 'probAway',
+          'expectedHomeGoals', 'expectedAwayGoals', 'bttsProb', 'over25Prob',
+          'confidenceTier', 'disagreementScore', 'inputSnapshot', 'aiExplanation',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().status == 'PENDING' &&
+        isValidPredictionAudit(incoming(), userId);
+
+      // UPDATE: Strictly action-based. Once AUDITED, terminal state lock blocks ALL changes forever.
+      allow update: if isOwner(userId) &&
+        isValidId(auditId) &&
+        isValidPredictionAudit(incoming(), userId) &&
+        existing().status == 'PENDING' &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Settle prediction into terminal AUDITED state with verified result & scores
+          (
+            incoming().status == 'AUDITED' &&
+            incoming().actualHomeScore is int &&
+            incoming().actualAwayScore is int &&
+            incoming().actualOutcome in ['HOME', 'DRAW', 'AWAY'] &&
+            incoming().brierScore is number &&
+            incoming().logLoss is number &&
+            incoming().predictionError is string &&
+            incoming().auditedAt is timestamp &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'actualHomeScore', 'actualAwayScore', 'actualOutcome',
+              'brierScore', 'logLoss', 'predictionError', 'auditedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Attach initial AI explanation before kickoff while still PENDING
+          (
+            incoming().status == 'PENDING' &&
+            !('aiExplanation' in existing()) &&
+            ('aiExplanation' in incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['aiExplanation', 'updatedAt'])
+          )
+        );
+
+      // DELETE: Historical audited predictions can NEVER be deleted; only pending drafts may be removed.
+      allow delete: if isOwner(userId) &&
+        isValidId(auditId) &&
+        existing().status == 'PENDING';
+    }
+
+    match /users/{userId}/watchlist/{teamId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(teamId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(teamId) &&
+        incoming().keys().hasAll(['userId', 'teamName', 'competitionId', 'competitionName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'teamName', 'competitionId', 'competitionName', 'badgeUrl', 'createdAt', 'updatedAt']) &&
+        isValidWatchlistTeam(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(teamId) &&
+        isValidWatchlistTeam(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['teamName', 'competitionId', 'competitionName', 'badgeUrl', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(teamId);
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(prefId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(prefId) &&
+        incoming().keys().hasAll(['userId', 'darkTheme', 'preferredRegion', 'defaultModelEngine', 'monteCarloIterations', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'darkTheme', 'preferredRegion', 'defaultModelEngine', 'monteCarloIterations', 'createdAt', 'updatedAt']) &&
+        isValidUserPreference(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(prefId) &&
+        isValidUserPreference(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['darkTheme', 'preferredRegion', 'defaultModelEngine', 'monteCarloIterations', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(prefId);
+    }
+  }
+}

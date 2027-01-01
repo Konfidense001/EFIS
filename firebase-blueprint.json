@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "PredictionAudit": {
+      "title": "PredictionAudit",
+      "description": "Immutable pre-kickoff prediction record with post-match statistical audit metrics (Brier score, log loss, actual outcome).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "fixtureId": { "type": "string", "description": "External feed fixture identifier." },
+        "competitionId": { "type": "string", "description": "Competition slug (e.g. eng.1)." },
+        "competitionName": { "type": "string", "description": "Display name of the competition." },
+        "homeTeam": { "type": "string", "description": "Home team name." },
+        "awayTeam": { "type": "string", "description": "Away team name." },
+        "kickoffIso": { "type": "string", "description": "ISO-8601 kickoff timestamp." },
+        "modelVersion": { "type": "string", "description": "EFIS ensemble version string." },
+        "probHome": { "type": "number", "description": "Predicted home win probability (0..1)." },
+        "probDraw": { "type": "number", "description": "Predicted draw probability (0..1)." },
+        "probAway": { "type": "number", "description": "Predicted away win probability (0..1)." },
+        "expectedHomeGoals": { "type": "number", "description": "Home expected goals lambda." },
+        "expectedAwayGoals": { "type": "number", "description": "Away expected goals mu." },
+        "bttsProb": { "type": "number", "description": "Both teams to score probability (0..1)." },
+        "over25Prob": { "type": "number", "description": "Over 2.5 goals probability (0..1)." },
+        "confidenceTier": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "Model confidence tier." },
+        "disagreementScore": { "type": "number", "description": "Ensemble model disagreement spread (0..1)." },
+        "inputSnapshot": { "type": "string", "description": "Immutable snapshot of real input telemetry used for the prediction." },
+        "aiExplanation": { "type": "string", "description": "Optional grounded AI narrative explanation saved prior to kickoff." },
+        "status": { "type": "string", "enum": ["PENDING", "AUDITED"], "description": "Audit lifecycle state; AUDITED is terminal and immutable." },
+        "actualHomeScore": { "type": "integer", "description": "Verified final home score." },
+        "actualAwayScore": { "type": "integer", "description": "Verified final away score." },
+        "actualOutcome": { "type": "string", "enum": ["HOME", "DRAW", "AWAY"], "description": "Verified match outcome." },
+        "brierScore": { "type": "number", "description": "Multi-class Brier score (0..2)." },
+        "logLoss": { "type": "number", "description": "Negative log-likelihood of observed outcome." },
+        "predictionError": { "type": "string", "description": "Outcome classification summary (CORRECT or MISS)." },
+        "auditedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when audited (FieldValue.serverTimestamp())." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when recorded (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last lifecycle transition (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId", "fixtureId", "competitionId", "competitionName", "homeTeam", "awayTeam",
+        "kickoffIso", "modelVersion", "probHome", "probDraw", "probAway",
+        "expectedHomeGoals", "expectedAwayGoals", "bttsProb", "over25Prob",
+        "confidenceTier", "disagreementScore", "inputSnapshot", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "WatchlistTeam": {
+      "title": "WatchlistTeam",
+      "description": "Tracked football club saved by the user for rapid intelligence monitoring.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "teamName": { "type": "string", "description": "Team display name." },
+        "competitionId": { "type": "string", "description": "Primary competition slug." },
+        "competitionName": { "type": "string", "description": "Primary competition display name." },
+        "badgeUrl": { "type": "string", "description": "Optional team crest image URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "teamName", "competitionId", "competitionName", "createdAt", "updatedAt"]
+    },
+    "UserPreference": {
+      "title": "UserPreference",
+      "description": "Persisted user preferences for EFIS display theme and modeling engine defaults.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "darkTheme": { "type": "boolean", "description": "Whether liquid-glass dark mode is active." },
+        "preferredRegion": { "type": "string", "description": "Default worldwide competition region filter." },
+        "defaultModelEngine": { "type": "string", "description": "Selected primary statistical model engine." },
+        "monteCarloIterations": { "type": "integer", "description": "Simulation trials between 1000 and 25000." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "darkTheme", "preferredRegion", "defaultModelEngine", "monteCarloIterations", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/prediction_audits/{auditId}": {
+      "schema": { "$ref": "#/entities/PredictionAudit" },
+      "description": "User-isolated immutable prediction audit ledger."
+    },
+    "/users/{userId}/watchlist/{teamId}": {
+      "schema": { "$ref": "#/entities/WatchlistTeam" },
+      "description": "User-isolated tracked teams watchlist."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreference" },
+      "description": "User-isolated modeling and UI theme preferences."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "EFIS",
+  "description": "Elite Football Intelligence System combining mathematical modeling, statistical forecasting, game-theory matchups, live match tracking, and immutable prediction auditing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
