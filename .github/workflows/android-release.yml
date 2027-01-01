@@ -25,23 +25,35 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
+      - name: Configure Android SDK & accept licenses
         run: |
           set +o pipefail
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Using sdkmanager: $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-37" || true
+          else
+            echo "Warning: sdkmanager not found under $SDK_ROOT"
+          fi
 
       - name: Prepare Gradle wrapper
         run: chmod +x gradlew
 
       - name: Prepare debug signing keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          if [ -s debug.keystore.base64 ] && tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null; then
+            echo "Decoded debug.keystore from debug.keystore.base64"
           else
-            keytool -genkeypair -v \
+            rm -f debug.keystore
+            echo "Generating fallback debug keystore"
+            keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
               -alias androiddebugkey \
@@ -51,16 +63,20 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
       - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk EFIS-android.apk
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk EFIS-android.apk
+          ls -lh EFIS-android.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: EFIS-android-apk
           path: EFIS-android.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -70,7 +86,8 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest-apk' }}
           name: ${{ startsWith(github.ref, 'refs/tags/') && format('EFIS {0}', github.ref_name) || 'EFIS Latest Android Build' }}
           body: |
-            Automated Android APK build for **EFIS — Elite Football Intelligence System**.
+            Automated Android APK build for **EFIS — Elite Football Intelligence System** (v2.0).
             Download `EFIS-android.apk` below to install on your Android device.
           files: EFIS-android.apk
-          make_latest: true
+          fail_on_unmatched_files: true
+          make_latest: "true"
