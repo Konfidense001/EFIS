@@ -11,12 +11,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.example.security.configureAppCheck
 import com.example.ui.EfisAuthenticatedApp
 import com.example.ui.auth.AuthScreen
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.theme.EfisTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -43,6 +45,16 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun EfisRootNavigation(onThemeChanged: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val isFirebaseInitialized = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty()
+    }
+
+    if (!isFirebaseInitialized) {
+        AuthScreen(onAuthSuccess = {})
+        return
+    }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
